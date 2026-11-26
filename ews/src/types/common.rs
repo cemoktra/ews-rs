@@ -13,6 +13,8 @@ pub mod response;
 pub use self::response::{ResponseClass, ResponseMessages};
 pub mod message_xml;
 pub use self::message_xml::MessageXml;
+mod calendar;
+pub use self::calendar::*;
 
 pub(crate) const MESSAGES_NS_URI: &str =
     "http://schemas.microsoft.com/exchange/services/2006/messages";
@@ -1056,7 +1058,7 @@ pub struct CalendarItem {
     ///
     /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/legacyfreebusystatus>
     #[xml_struct(ns_prefix = "t")]
-    pub legacy_free_busy_status: Option<String>,
+    pub legacy_free_busy_status: Option<LegacyFreeBusyType>,
 
     /// The location of a calendar item.
     ///
@@ -1082,6 +1084,19 @@ pub struct CalendarItem {
     /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/isrecurring>
     #[xml_struct(ns_prefix = "t")]
     pub is_recurring: Option<bool>,
+
+    /// The place of a calendar item in a recurring series, if any.
+    ///
+    /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/calendaritemtype>
+    #[xml_struct(ns_prefix = "t")]
+    pub calendar_item_type: Option<CalendarItemType>,
+
+    /// The response of the mailbox's owner to a meeting, or `Organizer` if
+    /// they organize it.
+    ///
+    /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/myresponsetype>
+    #[xml_struct(ns_prefix = "t")]
+    pub my_response_type: Option<ResponseType>,
 
     /// The organizer of a calendar item or meeting request.
     ///
@@ -1114,11 +1129,23 @@ pub struct CalendarItem {
     #[xml_struct(ns_prefix = "t")]
     pub appointment_state: Option<usize>,
 
+    /// How the calendar item recurs, on the master of a recurring series.
+    ///
+    /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/recurrence-recurrencetype>
+    #[xml_struct(ns_prefix = "t")]
+    pub recurrence: Option<Recurrence>,
+
     /// Whether a calendar item is an online meeting.
     ///
     /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/isonlinemeeting>
     #[xml_struct(ns_prefix = "t")]
     pub is_online_meeting: Option<bool>,
+
+    /// The address to join the online meeting at, if the calendar item is one.
+    ///
+    /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/joinonlinemeetingurl>
+    #[xml_struct(ns_prefix = "t")]
+    pub join_online_meeting_url: Option<String>,
 
     /// Whether the user requesting the calendar item is the organizer.
     ///
@@ -1223,7 +1250,7 @@ pub struct Attendee {
     ///
     /// See <https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/responsetype>
     #[xml_struct(ns_prefix = "t")]
-    pub response_type: Option<String>,
+    pub response_type: Option<ResponseType>,
 
     /// The date and time at which this attendee last responded to a meeting
     /// request.
@@ -1795,7 +1822,7 @@ mod tests {
                     email_address: Some("alice@test.com".into()),
                     ..Default::default()
                 },
-                response_type: Some("Accept".into()),
+                response_type: Some(ResponseType::Accept),
                 last_response_time: None,
             },
             Attendee {
@@ -1892,6 +1919,58 @@ mod tests {
                 response_type: None,
                 last_response_time: None,
             }])),
+            ..Default::default()
+        });
+
+        assert_deserialized_content(xml, data);
+    }
+
+    /// Test that an occurrence of a recurring meeting, as a calendar view
+    /// returns it, reports its status, its place in the series, the
+    /// mailbox owner's response, its recurrence and its online meeting.
+    #[test]
+    fn test_calendar_item_occurrence() {
+        let xml = r#"
+            <t:CalendarItem>
+              <t:Subject>Weekly sync</t:Subject>
+              <t:Start>2026-12-03T09:00:00Z</t:Start>
+              <t:End>2026-12-03T09:30:00Z</t:End>
+              <t:IsAllDayEvent>false</t:IsAllDayEvent>
+              <t:LegacyFreeBusyStatus>OOF</t:LegacyFreeBusyStatus>
+              <t:IsRecurring>true</t:IsRecurring>
+              <t:CalendarItemType>Occurrence</t:CalendarItemType>
+              <t:MyResponseType>Tentative</t:MyResponseType>
+              <t:Recurrence>
+                <t:DailyRecurrence>
+                  <t:Interval>7</t:Interval>
+                </t:DailyRecurrence>
+                <t:NoEndRecurrence>
+                  <t:StartDate>2026-11-26Z</t:StartDate>
+                </t:NoEndRecurrence>
+              </t:Recurrence>
+              <t:JoinOnlineMeetingUrl>https://meet.test.com/sync</t:JoinOnlineMeetingUrl>
+            </t:CalendarItem>"#;
+
+        let data = RealItem::CalendarItem(CalendarItem {
+            subject: Some("Weekly sync".into()),
+            start: Some(DateTime(
+                OffsetDateTime::parse("2026-12-03T09:00:00Z", &Iso8601::DEFAULT).unwrap(),
+            )),
+            end: Some(DateTime(
+                OffsetDateTime::parse("2026-12-03T09:30:00Z", &Iso8601::DEFAULT).unwrap(),
+            )),
+            is_all_day_event: Some(false),
+            legacy_free_busy_status: Some(LegacyFreeBusyType::OOF),
+            is_recurring: Some(true),
+            calendar_item_type: Some(CalendarItemType::Occurrence),
+            my_response_type: Some(ResponseType::Tentative),
+            recurrence: Some(Recurrence {
+                pattern: RecurrencePattern::DailyRecurrence(DailyRecurrence { interval: 7 }),
+                range: RecurrenceRange::NoEndRecurrence(NoEndRecurrence {
+                    start_date: "2026-11-26Z".into(),
+                }),
+            }),
+            join_online_meeting_url: Some("https://meet.test.com/sync".into()),
             ..Default::default()
         });
 
